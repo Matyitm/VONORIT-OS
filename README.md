@@ -32,10 +32,11 @@ VONORIT-OS is an experimental, freestanding 64-bit (x86_64 long mode) hybrid ope
 | `ktest` 7/7 at boot (includes per-process page isolation and no page leak after `kill`) | Passing |
 | Manual QEMU test: `spawn worker.elf`, `ps`, `kill 1`, `meminfo` with per-process CR3 (all RAM free again after `kill`) | Passing (2026-11-26, interactive) |
 | Scheduler-aware `SYS_EXIT`: `spawn hello.elf` exits by itself (`[EXIT CODE 0]`), process disappears from `ps`, RAM shows fully free | Passing (2026-11-27, interactive) |
+| `run hello.elf`, `run guiapp.elf` (opens a window via syscall 10) and `run demo.exe` (PE32+) after removing the per-launch GDT re-initialisation | Passing (2026-11-27, interactive) |
 
 ## Known limitations
 
-- `run` (the direct ELF/PE path) still loads into the shared user range and re-initialises the GDT on every launch. Only `spawn` uses per-process address spaces. Fixing this is next.
+- `run` (the direct ELF/PE path) still loads into the shared user range of the kernel address space. Only `spawn` uses per-process address spaces.
 - Syscall pointers are checked by address range only (no `copy_from_user`); a bad user pointer can still fault the kernel.
 - The PE loader uses a fixed image base, applies no relocations, and stubs only `GetStdHandle`, `WriteConsoleA`, `GetTickCount` and `ExitProcess`.
 - The page allocator and heap assume RAM up to `0x0A000000` (160 MB). The Multiboot memory map is not parsed yet, so run QEMU with at least `-m 256`.
@@ -71,7 +72,7 @@ After adding default files to `src/vfs.c`, reset the persistent disk image (`fre
 ## Roadmap
 
 1. Run many processes under load; make `meminfo` report exact pages, not only MB.
-2. Move `run` onto the scheduler and remove the repeated `gdt_init()` calls.
+2. Move `run` onto the scheduler (per-process address space for ELF and PE).
 3. `copy_from_user` style syscall pointer validation and clean process exit.
 4. Parse the Multiboot memory map; make the allocator RAM-aware.
 5. PE relocations and more `KERNEL32` functions.
