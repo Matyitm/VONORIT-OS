@@ -3,6 +3,7 @@
 #include "elf.h"
 #include "gdt.h"
 #include "ui.h"
+#include "elfcheck.h"
 
 #define ELF_MAGIC0 0x7Fu
 #define ELF_CLASS64 2u
@@ -29,6 +30,7 @@ uint8_t elf_load_and_run(const uint8_t* data,uint32_t size)
 	const elf64_header_t* header=(const elf64_header_t*)data;
 	if(header->ident[0]!=ELF_MAGIC0 || header->ident[1]!='E' || header->ident[2]!='L' || header->ident[3]!='F') return 0u;
 	if(header->ident[4]!=ELF_CLASS64 || header->machine!=ELF_MACHINE_X86_64) return 0u;
+	if(!elfcheck_ok(data,size)) return 0u;
 	if(header->phoff+header->phentsize*header->phnum>size || header->phentsize<sizeof(elf64_phdr_t)) return 0u;
 	for(uint16_t i=0u;i<header->phnum;++i)
 	{

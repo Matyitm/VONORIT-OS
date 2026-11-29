@@ -2,6 +2,7 @@
 #include "sched.h"
 #include "gdt.h"
 #include "mm.h"
+#include "elfcheck.h"
 typedef struct { uint8_t ident[16]; uint16_t type, machine; uint32_t version; uint64_t entry, phoff, shoff; uint32_t flags; uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx; } __attribute__((packed)) elf64_hdr_t;
 typedef struct { uint32_t type, flags; uint64_t offset, vaddr, paddr, filesz, memsz, align; } __attribute__((packed)) elf64_ph_t;
 extern uint64_t pml4_table[]; extern uint64_t pdpt_table[]; extern uint64_t pd_tables[];
@@ -34,6 +35,7 @@ int sched_spawn_elf(const char* name, const uint8_t* data, uint32_t size){
 	if(!sched_ready||data==0||size<sizeof(elf64_hdr_t)) return -1;
 	const elf64_hdr_t* hdr=(const elf64_hdr_t*)data;
 	if(hdr->ident[0]!=0x7Fu||hdr->ident[1]!='E'||hdr->ident[2]!='L'||hdr->ident[3]!='F'||hdr->ident[4]!=2u||hdr->machine!=62u) return -1;
+	if(!elfcheck_ok(data,size)) return -1;
 	uint8_t slot=SCHED_MAX_PROCS; for(uint8_t i=1u;i<SCHED_MAX_PROCS;++i) if(!procs[i].used){slot=i;break;}
 	if(slot==SCHED_MAX_PROCS) return -1;
 	uint64_t pml4_p=pmm_alloc_page(), pdpt_p=pmm_alloc_page(), pd0_p=pmm_alloc_page(), pt_c_p=pmm_alloc_page(), pt_s_p=pmm_alloc_page();

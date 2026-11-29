@@ -5,7 +5,8 @@
 #include "sched.h"
 #include "pci.h"
 #include "vmx.h"
-#define KT_TESTS 7
+#include "elf.h"
+#define KT_TESTS 8
 static void kt_app(char* out, uint16_t max, uint16_t* p, const char* s){
 	if(!out) return;
 	while(*s!=0 && (*p+1u)<max) out[(*p)++]=*s++;
@@ -84,16 +85,53 @@ static int kt_proc(void){
 	kt_irq_restore(rf);
 	return ok;
 }
+static void kt_put64(uint8_t* p, uint64_t v){ for(int i=0;i<8;++i) p[i]=(uint8_t)(v>>(8*i)); }
+static uint64_t kt_get64(const uint8_t* p){ uint64_t v=0u; for(int i=7;i>=0;--i) v=(v<<8)|p[i]; return v; }
+/* Malformed ELF headers (wrapping addresses, filesz > memsz, out-of-range segment,
+   wrapping program header offset) must be rejected by both loaders without side effects. */
+static int kt_elf(void){
+	uint8_t good[256], bad[256];
+	uint16_t n=vfs_read_bytes("WORKER.ELF",good,256u);
+	if(n<120u) return 0;
+	uint64_t phoff=kt_get64(&good[32]);
+	if(phoff+56u>n) return 0;
+	/* offset, vaddr, filesz, memsz */
+	static const uint64_t cs[5][4]={
+		{0u,0xFFFFFFFFFFFFF000ULL,0x10u,0x2000u},
+		{0u,0x00500000ULL,0x10u,0xFFFFFFFFFFFFF000ULL},
+		{0xFFFFFFFFFFFFFFF0ULL,0x00400000ULL,0x20u,0x20u},
+		{0u,0x00400000ULL,0x80u,0x10u},
+		{0u,0x007FF000ULL,0x10u,0x2000u}
+	};
+	uint64_t rf=kt_irq_save();
+	uint64_t used=pmm_used_pages();
+	int ok=1;
+	for(int c=0;c<6;++c){
+		for(uint16_t i=0u;i<n;++i) bad[i]=good[i];
+		if(c<5){
+			uint8_t* p=&bad[phoff];
+			kt_put64(p+8,cs[c][0]); kt_put64(p+16,cs[c][1]); kt_put64(p+32,cs[c][2]); kt_put64(p+40,cs[c][3]);
+		}else{
+			kt_put64(&bad[32],0xFFFFFFFFFFFFFFF0ULL);
+		}
+		int r=sched_spawn_elf("KB",bad,n);
+		if(r>0){ (void)sched_kill((uint16_t)r); ok=0; }
+		if(elf_load_and_run(bad,n)!=0u) ok=0;
+	}
+	ok=ok && (pmm_used_pages()==used);
+	kt_irq_restore(rf);
+	return ok;
+}
 int ktest_run_all(char* out, uint16_t max_len){
 	int r[KT_TESTS], pass=0; uint16_t pos=0u;
-	r[0]=kt_pmm(); r[1]=kt_heap(); r[2]=kt_vfs(); r[3]=kt_sched(); r[4]=kt_pci(); r[5]=kt_vmx(); r[6]=kt_proc();
+	r[0]=kt_pmm(); r[1]=kt_heap(); r[2]=kt_vfs(); r[3]=kt_sched(); r[4]=kt_pci(); r[5]=kt_vmx(); r[6]=kt_proc(); r[7]=kt_elf();
 	for(int i=0;i<KT_TESTS;++i) pass+=r[i];
 	if(out && max_len>1u){
-		if(pass==KT_TESTS) kt_app(out,max_len,&pos,"\nKTEST ALL PASS (7/7)");
+		if(pass==KT_TESTS) kt_app(out,max_len,&pos,"\nKTEST ALL PASS (8/8)");
 		else{
 			kt_app(out,max_len,&pos,"\nKTEST FAIL");
 			for(int i=0;i<KT_TESTS;++i) if(!r[i]){ char d[4]={' ','t',(char)('1'+i),0}; kt_app(out,max_len,&pos,d); }
-			char e[8]={' ','(',(char)('0'+pass),'/','7',')',0,0}; kt_app(out,max_len,&pos,e);
+			char e[8]={' ','(',(char)('0'+pass),'/','8',')',0,0}; kt_app(out,max_len,&pos,e);
 		}
 		out[pos]=0;
 	}
